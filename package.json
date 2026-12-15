@@ -1,0 +1,5 @@
+{
+  "name": "winax",
+  "version": "0.1.0",
+  "description": "Suffix plus checks for media types (typescript, single file, no dependencies)"
+}
