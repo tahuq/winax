@@ -1,93 +1,61 @@
-# winax
+# najab
 
-winax exists because suffix plus on media types kept going wrong in our scripts.
+najab is a visualiser for make prerequisites, charting the chain behind a target and justifying each recompilation.
 
-Suffix plus checks for media types (typescript, single file, no dependencies)
+## Why did it rebuild
 
-## Documentation
+Sometimes a tiny edit triggers a flood of work, and sometimes an untouched tree rebuilds itself. The built in `-d` option holds the answer, buried in an enormous trace. This tool distils it to the relevant chain.
 
-- [Usage](./USAGE.md)
-- [Design](./DESIGN.md)
-- [Releases](https://github.com/tahuq/winax/releases)
-- [Wiki](https://github.com/tahuq/winax/wiki)
-
-## The problem
-
-Parameters like charset are part of the media type and change its meaning. That alone justifies a check. Add the fact that multipart boundaries must not appear inside any part body.
-
-## Quick start
+## Usage
 
 ```sh
-npx winax sample.mime
+najab graph server
+najab why libcore.a
+najab graph dist --dot | dot -Tpng -o dist.png
 ```
 
-From code:
+Only `-n` and `-q` style invocations are used, leaving your build outputs alone. Lines marked `+` execute even during a dry run, a hazard you are told about.
 
-```ts
-import { run } from "./index";
+## The explanation
 
-process.exitCode = run(["--apply", "sample.mime"]);
-```
+The output traces from your target back to the originating source, showing which input was fresher at every step and when it changed. A missing file is shown as such, and a phony target is called out, because a phony prerequisite makes everything above it rebuild every time.
 
-Returns 0 if nothing was found, 1 if any check failed, 2 if the input could not be read.
+## Common causes
 
-## Checks
+- Rules that write somewhere other than their declared output.
+- Directory timestamps used as normal prerequisites instead of order only ones.
+- Code generators that touch unchanged files.
+- Skewed timestamps across NFS clients and servers.
+- Included dependency files that list deleted sources.
 
-- Type and subtype are case-insensitive, parameter values may not be.
-- File extensions map to types differently across operating systems.
-- Application/octet-stream is the safe default for unknown binary data.
-- Browsers sniff content and may ignore a declared type unless nosniff is set.
+## Graph output
 
-## Setup
+By default you see a hierarchy, each shared branch expanded once only. `--depth` limits how far it descends, and `--hide` removes system headers that would otherwise dominate the picture. The DOT form colours out of date nodes, which makes the path of a rebuild visible at a glance.
 
-```sh
-npm install github:tahuq/winax
-```
+## Nested builds
 
-Zero dependencies; requires Node 20 or newer.
+Nested invocations are opaque to the top level. najab follows `$(MAKE)` calls and stitches the graphs together, noting where the parent has no knowledge of a child's outputs. Those gaps are the usual explanation for builds that succeed only on the second attempt.
 
-## Command-line options
+## Parallel safety
 
-| Option | Effect |
-|---|---|
-| `--from-stdin` | take input on standard input |
-| `--no-output` | only the exit status matters |
-| `--apply` | write fixes to a new file |
-| `--first N` | check only the first N types |
+`najab race` compares the declared prerequisites with the files each compile actually opened, using the compiler's dependency output. Omitted links happen to work one job at a time and break with parallelism.
 
-## Not supported
+## Exit status
 
-Regional variants are recognised but not normalised.
+`why` exits 0 when the target is up to date and 1 when it would rebuild, so scripts can branch on it. An invalid makefile produces status 2 along with make's own message.
 
-## Reporting issues
+## Requirements
 
-Open an issue with the smallest type that shows the problem.
+A modern GNU make and a Python interpreter are the only needs. BSD make uses different debug output and is not supported.
 
-## Reference
+## Timestamps after checkout
 
-Parameters like charset are part of the media type and change its meaning. Multipart boundaries must not appear inside any part body. Type and subtype are case-insensitive, parameter values may not be. File extensions map to types differently across operating systems. Application/octet-stream is the safe default for unknown binary data. Browsers sniff content and may ignore a declared type unless nosniff is set.
+Git stamps files with checkout time, hence hopping between branches can invalidate the whole tree even though contents are unchanged. A cluster of near identical mtimes is detected and summarised as a likely checkout. Caching tools such as ccache soften the cost.
 
-## Example run
+## Unchanged outputs
 
-```
-[WARN] winax type=1 parameters like charset are part of the media type and chang
-[WARN] winax type=2 multipart boundaries must not appear inside any part body
-[OK] winax type=3 type and subtype are case-insensitive, parameter values may 
-[FIXABLE] winax type=4 file extensions map to types differently across operating sy
-[OK] winax type=5 application/octet-stream is the safe default for unknown bin
-[FIXABLE] winax type=6 browsers sniff content and may ignore a declared type unless
-[FIXABLE] winax type=7 parameters like charset are part of the media type and chang
-[OK] winax type=8 multipart boundaries must not appear inside any part body
-```
+A rule can avoid cascading rebuilds by writing its output only when the contents differ. Where a generator produced the same data, you are advised to compare a temp file before replacing the original.
 
-## How it is tested
+## Large projects
 
-Tests run every check against small inputs and compare the result with a golden file. Regressions get a new golden file.
-
-## Principles
-
-Stable ordering of results. Fails closed; options open it up. Unclear input is flagged rather than interpreted.
-
-## Releases
-
-- No release yet.
+Big codebases incur a short initial analysis that is reused while the build scripts stay the same.
